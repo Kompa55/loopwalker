@@ -1891,10 +1891,13 @@ window.LW = {};
       // patrol posts for the Baron's earworms: out on the roads, away from the hub and from each other
       const roads = [];
       for (let y = 3; y < H - 3; y++) for (let x = 3; x < W - 3; x++) { const i = this.idx(x, y); if (this.t[i] === T.PATH && all[i] && this.zone[i] !== 0 && this.zone[i] !== 6) roads.push([x + 0.5, y + 0.5, this.band[i]]); }
-      const want = [0, 3, 5, 6];
-      for (const r of LW.shuffle(roads, rnd)) {
+      const want = [0, 2, 3, 4];
+      // Posts go on open ground first, so there is room to run round an earworm; bridges and alleys only if nothing else is left
+      const room = (r) => { let n = 0; for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (this.walk(Math.floor(r[0]) + dx, Math.floor(r[1]) + dy)) n++; return n; };
+      const shuffled = LW.shuffle(roads, rnd);
+      for (const r of shuffled.filter((q) => room(q) >= 34).concat(shuffled)) {
         if (want[r[2]] <= 0) continue;
-        if (Math.hypot(r[0] - this.hub[0], r[1] - this.hub[1]) < 17 || this.worms.some((q) => Math.hypot(q.x - r[0], q.y - r[1]) < 13) || this.gatePts.some((g) => Math.hypot(g.x - r[0], g.y - r[1]) < 6)) continue;
+        if (Math.hypot(r[0] - this.hub[0], r[1] - this.hub[1]) < 17 || this.worms.some((q) => Math.hypot(q.x - r[0], q.y - r[1]) < 15) || this.shrines.some((q) => Math.hypot(q.x - r[0], q.y - r[1]) < 8) || this.gatePts.some((g) => Math.hypot(g.x - r[0], g.y - r[1]) < 6)) continue;
         this.worms.push({ x: r[0], y: r[1], b: r[2] }); want[r[2]]--;
       }
       // names on the big map
@@ -3780,7 +3783,8 @@ window.LW = {};
 (function () {
   const LW = window.LW, el = LW.el;
   const B = (LW.Baron = { NAME: 'Baron Kazoo', LOOK: { body: '#5b2a86', accent: '#c6f432', hair: '#1b1620', skin: '#ead3c2', hat: true, phones: false } });
-  const SPEED = [0, 4.2, 4.8, 5.3], SIGHT = [0, 5.5, 6.5, 7.5], GREEN = '#c6f432';
+  // Earworms are a nuisance, not a wall: slower than you, short-sighted, quick to tire, tied to their post, and never more than two at once
+  const SPEED = [0, 3.9, 4.4, 4.9], SIGHT = [0, 4.6, 5.3, 6], CHASE_T = 5.5, LEASH = 10, MAX_CHASE = 2, GREEN = '#c6f432';
   const CH = { drums: ['🥁', 'Drums'], bass: ['🎸', 'Bass'], chords: ['🎹', 'Chords'], lead: ['🎵', 'Lead'] };
 
   B.count = (st) => LW.JUNK_CH.filter((k) => st.junk[k]).length;
@@ -3790,7 +3794,7 @@ window.LW = {};
     if (game.setLive) game.setLive();
     if (game.hud && game.mode === 'play') game.hud();
   };
-  const mkWorm = (w, i) => ({ type: 'worm', id: 'w' + i, x: w.x, y: w.y, hx: w.x, hy: w.y, b: w.b, tx: w.x, ty: w.y, st: 'patrol', t: 0, stuck: 0, dx: 1, stun: 0 });
+  const mkWorm = (w, i) => ({ type: 'worm', id: 'w' + i, x: w.x, y: w.y, hx: w.x, hy: w.y, b: w.b, tx: w.x, ty: w.y, st: 'patrol', t: 0, stuck: 0, dx: 1, stun: 0, rest: 0, wind: 0 });
   B.start = function (game) {
     const st = game.st;
     for (const k of ['junk', 'fakes', 'deals', 'contract']) st[k] = st[k] || {};
@@ -3838,7 +3842,8 @@ window.LW = {};
   }
   B.caught = function (game, w) {
     const p = game.player, n0 = B.count(game.st);
-    game.inv = 3.5; w.stun = 6; w.st = 'patrol'; w.t = 0;
+    game.inv = 6; w.stun = 9; w.st = 'patrol'; w.t = 0;
+    for (const q of game.worms) if (q !== w && q.st === 'chase') { q.st = 'patrol'; q.tx = q.hx; q.ty = q.hy; q.t = 0; q.rest = 6; } // one catch is enough: the others back off
     const dx = p.x - w.x, dy = p.y - w.y, d = Math.hypot(dx, dy) || 1, nx = p.x + (dx / d) * 1.1, ny = p.y + (dy / d) * 1.1;
     if (!game.world.solidAt(nx, ny)) { p.x = nx; p.y = ny; }
     game.ren.shake = 0.9; game.eng.sfx('jeer');
@@ -3879,14 +3884,17 @@ window.LW = {};
     if (game.dropCd > 0) game.dropCd -= dt;
     if (!st.baron) { if (game.total() >= 1 && st.seenIntro) { game.baronT += dt; if (game.baronT > 2.6) B.intro(game); } return; }
     const pz = w.zoneAt(p.x, p.y).z, safe = pz === 0 || pz === 6;
+    let chasing = game.worms.filter((q) => q.st === 'chase' && !(q.stun > 0)).length;
     for (const e of game.worms) {
       if (e.stun > 0) { e.stun -= dt; continue; }
+      if (e.rest > 0) e.rest -= dt;
       const dp = Math.hypot(p.x - e.x, p.y - e.y);
-      if (e.st !== 'chase' && dp < SIGHT[e.b] && !safe && game.inv <= 0) { e.st = 'chase'; e.t = 0; if (dp > 3) eng.sfx('sour', 0.7); }
+      if (e.st !== 'chase' && dp < SIGHT[e.b] && !safe && game.inv <= 0 && !(e.rest > 0) && chasing < MAX_CHASE) { e.st = 'chase'; e.t = 0; e.wind = 0.7; chasing++; game.ren.pop(e.x, e.y - 1.3, '!', GREEN); if (dp > 3) eng.sfx('sour', 0.7); }
       let sp = 1.5, tx = e.tx, ty = e.ty;
       if (e.st === 'chase') {
-        e.t += dt; sp = SPEED[e.b]; tx = p.x; ty = p.y;
-        if (dp > SIGHT[e.b] + 4.5 || e.t > 8 || safe) { e.st = 'patrol'; e.tx = e.hx; e.ty = e.hy; e.t = 0; }
+        e.t += dt; tx = p.x; ty = p.y;
+        if (e.wind > 0) { e.wind -= dt; sp = 0; } else sp = SPEED[e.b]; // a beat of warning before it comes for you
+        if (dp > SIGHT[e.b] + 3 || e.t > CHASE_T || safe || Math.hypot(e.x - e.hx, e.y - e.hy) > LEASH) { e.st = 'patrol'; e.tx = e.hx; e.ty = e.hy; e.t = 0; e.rest = 5; chasing--; } // lost you, worn out, or too far from its post: it needs a breather before it can chase again
         else if (dp < 0.72 && game.inv <= 0) { B.caught(game, e); if (game.dlg) return; continue; }
       } else {
         e.t += dt;
