@@ -62,10 +62,15 @@ b { font-weight: 700; }
 #keys b { color: var(--text); }
 
 /* ---------- dialog ---------- */
-#dialog { position: fixed; left: 50%; bottom: 60px; transform: translateX(-50%); width: min(680px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px 20px 26px; backdrop-filter: blur(10px); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); cursor: pointer; z-index: 20; }
+#dialog { position: fixed; left: 50%; bottom: 60px; transform: translateX(-50%); width: min(680px, 92vw); background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 16px 20px 34px; backdrop-filter: blur(10px); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5); cursor: pointer; z-index: 20; }
 #dialog-name { font-weight: 800; color: var(--accent); margin-bottom: 6px; letter-spacing: 0.04em; }
 #dialog-text { font-size: 16px; line-height: 1.5; min-height: 48px; }
-#dialog-next { position: absolute; right: 16px; bottom: 8px; color: var(--dim); animation: blink 1.2s infinite; }
+#dialog-next { position: absolute; right: 16px; bottom: 9px; font-size: 13px; font-weight: 700; color: var(--accent); animation: blink 1.2s infinite; transform-origin: right center; }
+#dialog-next b { border: 1px solid currentColor; border-radius: 5px; padding: 0 5px; }
+#dialog-next .dn-tap, .is-touch #dialog-next .dn-key { display: none; }
+.is-touch #dialog-next .dn-tap { display: inline; }
+#dialog-next.nudge { animation: dn-nudge 0.5s ease-out; }
+@keyframes dn-nudge { 0% { transform: scale(1); } 30% { transform: scale(1.35); color: #fff; } 100% { transform: scale(1); } }
 @keyframes blink { 50% { opacity: 0.35; } }
 
 /* ---------- modal ---------- */
@@ -346,7 +351,7 @@ input[type="range"] { accent-color: var(--accent); }
   <div id="tbtns"><button id="tb-m" aria-label="Map">🗺️</button><button id="tb-t" aria-label="Your track">🎧</button><button id="tb-esc" aria-label="Menu">⏸</button><button id="tb-e" aria-label="Interact">E</button></div>
 </div>
 
-<div id="dialog" class="hidden"><div id="dialog-name"></div><div id="dialog-text"></div><div id="dialog-next" class="tiny">E / Space ▸</div></div>
+<div id="dialog" class="hidden"><div id="dialog-name"></div><div id="dialog-text"></div><div id="dialog-next"><span class="dn-key">Press <b>Space</b> or click to continue ▸</span><span class="dn-tap">Tap to continue ▸</span></div></div>
 <div id="modal" class="hidden"><div id="modal-card"></div></div>
 
 <div id="title">
@@ -4073,7 +4078,7 @@ window.LW = {};
     $('title').classList.add('hidden'); $('hud').classList.remove('hidden');
     { const w = game.world, k = Math.min(200 / w.w, 150 / w.h); miniCv.width = w.w * 2; miniCv.height = w.h * 2; miniCv.style.width = Math.round(w.w * k) + 'px'; miniCv.style.height = Math.round(w.h * k) + 'px'; }
     buildSkillHud(); hud(true); setLive();
-    if (!st.seenIntro) setTimeout(() => talkMentor(), 700);
+    if (!st.seenIntro) setTimeout(() => talkMentor(), 150); // straight away, so nobody starts walking and then gets stopped
     game.save();
   }
 
@@ -4199,6 +4204,8 @@ window.LW = {};
       if (Math.floor(d.c) !== before) { $('dialog-text').textContent = line.slice(0, Math.floor(d.c)); if (Math.floor(d.c) % 3 === 0) game.eng.sfx('talk'); }
     }
   }
+  // someone is trying to walk while a character is talking: point at how to carry on
+  function nudgeDialog() { const n = $('dialog-next'); n.classList.remove('nudge'); void n.offsetWidth; n.classList.add('nudge'); }
   game.say = say;
   $('dialog').addEventListener('click', advance);
   function talkMentor() {
@@ -4394,7 +4401,7 @@ window.LW = {};
     const k = ev.key.toLowerCase();
     if (k === 'tab' || k === ' ' || k.startsWith('arrow')) ev.preventDefault();
     if (ev.repeat && !MOVE[k]) return;
-    if (game.dlg) { if (k === 'e' || k === ' ' || k === 'enter') advance(); return; }
+    if (game.dlg) { if (k === 'e' || k === ' ' || k === 'enter') advance(); else if (MOVE[k] && !ev.repeat) nudgeDialog(); return; }
     if (game.modal) {
       if (game.modal.onKey && game.modal.onKey(k, ev) === true) return;
       if (k === 'escape' && !game.modal.lock) closeModal();
